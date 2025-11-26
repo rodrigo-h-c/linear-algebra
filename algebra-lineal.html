@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Visualizador 3D de Álgebra Lineal</title>
+    <!-- Tailwind CSS para la interfaz -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #111; color: white; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #canvas-container { width: 100vw; height: 100vh; display: block; }
+        
+        /* UI Overlay Styles */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            padding: 1rem;
+        }
+
+        /* Panel contenedor */
+        .glass-panel {
+            background: rgba(17, 24, 39, 0.85);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(55, 65, 81, 0.5);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .interactive-element { pointer-events: auto; }
+
+        /* Scrollbars */
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-track { background: #1f2937; border-radius: 4px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 4px; }
+        .custom-scroll::-webkit-scrollbar-thumb:hover { background: #6b7280; }
+
+        /* Sliders */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 14px;
+            width: 14px;
+            border-radius: 50%;
+            background: #60a5fa;
+            cursor: pointer;
+            margin-top: -5px; 
+            box-shadow: 0 0 2px rgba(0,0,0,0.5);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #374151;
+            border-radius: 2px;
+        }
+        
+        .fade-in { animation: fadeIn 0.5s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+    <!-- Import Map para Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <!-- Contenedor 3D -->
+    <div id="canvas-container"></div>
+
+    <!-- Interfaz de Usuario -->
+    <div id="ui-layer">
+        <div class="interactive-element glass-panel w-full max-w-md md:max-w-xl rounded-xl p-4 md:p-5 flex flex-col gap-4 max-h-[85vh] md:max-h-[80vh] ml-0 md:ml-4 mb-0 md:mb-4 transition-all duration-300">
+            
+            <!-- Encabezado y Selector -->
+            <div class="flex flex-col gap-3 border-b border-gray-700 pb-3">
+                <div class="flex justify-between items-center">
+                    <h1 class="text-xl font-bold text-blue-400 tracking-tight">Álgebra Lineal 3D</h1>
+                    <span class="text-xs text-gray-500 font-mono">v1.2</span>
+                </div>
+                <select id="topic-selector" class="w-full bg-gray-800 text-gray-200 border border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all cursor-pointer hover:bg-gray-750">
+                    <option value="base">Base (Basis)</option>
+                    <option value="comb_lineal">Combinación Lineal</option>
+                    <option value="indep_lineal">Independencia Lineal</option>
+                    <option value="dep_lineal">Dependencia Lineal</option>
+                    <option value="rango">Rango (Rank)</option>
+                    <option value="determinante">Determinante</option>
+                    <option value="ortogonalidad">Ortogonalidad</option>
+                    <option value="ortonormalidad">Ortonormalidad</option>
+                    <option value="isomorfismo">Isomorfismo</option>
+                </select>
+            </div>
+
+            <!-- Panel de Contenido (Scrollable) -->
+            <div class="overflow-y-auto custom-scroll pr-1 flex flex-col gap-4">
+                
+                <!-- Explicación -->
+                <div id="info-panel" class="text-sm text-gray-300 leading-relaxed fade-in">
+                    <!-- Contenido dinámico -->
+                </div>
+
+                <!-- Controles de Vectores -->
+                <div id="controls-area" class="bg-gray-800/50 rounded-lg p-3 hidden">
+                    <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Modificar Vectores</h3>
+                    <div id="sliders-container" class="flex flex-col gap-4">
+                        <!-- Sliders dinámicos -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer: Leyenda y Créditos -->
+            <div class="border-t border-gray-700 pt-3 mt-auto">
+                <div class="flex flex-wrap gap-3 text-xs text-gray-400 mb-3">
+                    <div class="flex items-center"><span class="w-2 h-2 rounded-full bg-red-500 mr-2 shadow-[0_0_5px_rgba(239,68,68,0.5)]"></span>Vector X / U</div>
+                    <div class="flex items-center"><span class="w-2 h-2 rounded-full bg-green-500 mr-2 shadow-[0_0_5px_rgba(34,197,94,0.5)]"></span>Vector Y / V</div>
+                    <div class="flex items-center"><span class="w-2 h-2 rounded-full bg-blue-500 mr-2 shadow-[0_0_5px_rgba(59,130,246,0.5)]"></span>Vector Z / W</div>
+                    <div class="flex items-center"><span class="w-2 h-2 rounded-full bg-yellow-400 mr-2 shadow-[0_0_5px_rgba(250,204,21,0.5)]"></span>Resultado</div>
+                </div>
+                
+                <!-- Github User Link -->
+                <div class="flex items-center justify-between text-xs text-gray-500 font-medium">
+                    <span>Creado por</span>
+                    <a href="https://github.com/rodrigo-h-c" target="_blank" rel="noopener noreferrer" class="flex items-center hover:text-blue-400 transition-colors gap-1 group">
+                        <svg class="w-4 h-4 fill-current group-hover:scale-110 transition-transform" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+                        rodrigo-h-c
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Script Principal -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- Configuración Global ---
+        let scene, camera, renderer, controls;
+        let currentObjects = {}; // Almacena referencias para interactividad
+        let activeTopic = null;
+
+        const COLORS = {
+            red: 0xff3333,
+            green: 0x33ff33,
+            blue: 0x3333ff,
+            yellow: 0xffff00,
+            cyan: 0x00ffff,
+            magenta: 0xff00ff,
+            grid: 0x333333,
+            plane: 0x222222
+        };
+
+        // --- Inicialización ---
+        function init() {
+            const container = document.getElementById('canvas-container');
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x050505);
+            scene.fog = new THREE.Fog(0x050505, 10, 50);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(6, 6, 8);
+            camera.lookAt(0, 0, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            container.appendChild(renderer.domElement);
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+
+            // Grid y Ejes
+            const gridHelper = new THREE.GridHelper(20, 20, COLORS.grid, 0x111111);
+            scene.add(gridHelper);
+            const axesHelper = new THREE.AxesHelper(1.5);
+            scene.add(axesHelper);
+
+            // Iluminación
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+            scene.add(ambientLight);
+            
+            const dirLight = new THREE.DirectionalLight(0xffffff, 1);
+            dirLight.position.set(5, 10, 7);
+            dirLight.castShadow = true;
+            scene.add(dirLight);
+            
+            const pointLight = new THREE.PointLight(0x3b82f6, 0.5);
+            pointLight.position.set(-5, 5, -5);
+            scene.add(pointLight);
+
+            // Listeners
+            window.addEventListener('resize', onWindowResize);
+            document.getElementById('topic-selector').addEventListener('change', (e) => loadTopic(e.target.value));
+
+            // Cargar inicial
+            loadTopic('base');
+            animate();
+        }
+
+        // --- Helpers de Geometría ---
+
+        function updateArrow(arrowHelper, targetVec) {
+            const origin = arrowHelper.position;
+            const len = targetVec.length();
+            if(len > 0.001) {
+                arrowHelper.setDirection(targetVec.clone().normalize());
+                arrowHelper.setLength(len, 0.3, 0.2); // mantén proporciones de cabeza
+            }
+        }
+
+        function createVector(x, y, z, color, origin = new THREE.Vector3(0,0,0)) {
+            const dir = new THREE.Vector3(x, y, z);
+            const length = dir.length();
+            const arrowHelper = new THREE.ArrowHelper(dir.clone().normalize(), origin, length, color, 0.3, 0.2);
+            scene.add(arrowHelper);
+            return arrowHelper;
+        }
+
+        function createLine(start, end, color, dashed = false) {
+            const material = dashed 
+                ? new THREE.LineDashedMaterial({ color: color, dashSize: 0.2, gapSize: 0.1 }) 
+                : new THREE.LineBasicMaterial({ color: color });
+            
+            const geometry = new THREE.BufferGeometry().setFromPoints([start, end]);
+            const line = new THREE.Line(geometry, material);
+            if (dashed) line.computeLineDistances();
+            
+            scene.add(line);
+            return line;
+        }
+
+        function updateLine(lineObj, start, end) {
+            const positions = lineObj.geometry.attributes.position.array;
+            positions[0] = start.x; positions[1] = start.y; positions[2] = start.z;
+            positions[3] = end.x;   positions[4] = end.y;   positions[5] = end.z;
+            lineObj.geometry.attributes.position.needsUpdate = true;
+            if(lineObj.material.isLineDashedMaterial) lineObj.computeLineDistances();
+        }
+
+        function createPlane(points, color, opacity = 0.2) {
+            const geometry = new THREE.BufferGeometry().setFromPoints([
+                points[0], points[1], points[3],
+                points[1], points[2], points[3]
+            ]);
+            geometry.computeVertexNormals();
+            const material = new THREE.MeshPhongMaterial({ color: color, side: THREE.DoubleSide, transparent: true, opacity: opacity, depthWrite: false });
+            const mesh = new THREE.Mesh(geometry, material);
+            scene.add(mesh);
+            return mesh;
+        }
+
+        function createBox(size, color, position, wireframe = false) {
+            const geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
+            const material = new THREE.MeshPhongMaterial({ color: color, wireframe: wireframe, transparent: !wireframe, opacity: wireframe ? 1 : 0.3 });
+            const cube = new THREE.Mesh(geometry, material);
+            cube.position.copy(position);
+            scene.add(cube);
+            return cube;
+        }
+
+        // --- Gestión de Escena y Temas ---
+
+        function clearScene() {
+            // Limpiar objetos anteriores
+            if (currentObjects.list) {
+                currentObjects.list.forEach(obj => scene.remove(obj));
+            }
+            currentObjects = { list: [], data: {} };
+        }
+
+        function buildSliders(config) {
+            const container = document.getElementById('sliders-container');
+            container.innerHTML = '';
+            
+            if(!config || config.length === 0) {
+                document.getElementById('controls-area').classList.add('hidden');
+                return;
+            }
+
+            document.getElementById('controls-area').classList.remove('hidden');
+
+            config.forEach(group => {
+                const groupDiv = document.createElement('div');
+                groupDiv.className = 'bg-gray-900/50 p-2 rounded border border-gray-700';
+                
+                const title = document.createElement('div');
+                title.className = `text-xs font-bold mb-2 flex items-center gap-2`;
+                title.style.color = group.color || '#ccc';
+                title.innerHTML = `<span class="w-2 h-2 rounded-full" style="background:${group.color}"></span> ${group.label}`;
+                groupDiv.appendChild(title);
+
+                const coords = ['x', 'y', 'z'];
+                const row = document.createElement('div');
+                row.className = 'grid grid-cols-3 gap-2';
+
+                coords.forEach(axis => {
+                    if(group.fixed && group.fixed.includes(axis)) return;
+
+                    const wrap = document.createElement('div');
+                    wrap.className = 'flex flex-col gap-1';
+                    
+                    const label = document.createElement('label');
+                    label.className = 'text-[10px] text-gray-500 uppercase font-mono';
+                    label.innerText = axis;
+                    
+                    const input = document.createElement('input');
+                    input.type = 'range';
+                    input.min = -4; 
+                    input.max = 4;
+                    input.step = 0.1;
+                    input.value = group.vector[axis];
+                    
+                    // Actualización en tiempo real
+                    input.oninput = (e) => {
+                        const val = parseFloat(e.target.value);
+                        group.vector[axis] = val;
+                        // Llamar a la función de actualización del tema actual
+                        if (activeTopic && topics[activeTopic].update) {
+                            topics[activeTopic].update(currentObjects.data);
+                        }
+                    };
+
+                    wrap.appendChild(label);
+                    wrap.appendChild(input);
+                    row.appendChild(wrap);
+                });
+                groupDiv.appendChild(row);
+                container.appendChild(groupDiv);
+            });
+        }
+
+        // --- Definición de Temas ---
+
+        const topics = {
+            'base': {
+                setup: () => {
+                    const data = {
+                        v1: new THREE.Vector3(2, 0, 0),
+                        v2: new THREE.Vector3(0, 2, 0),
+                        v3: new THREE.Vector3(0, 0, 2)
+                    };
+                    
+                    const arrow1 = createVector(2, 0, 0, COLORS.red);
+                    const arrow2 = createVector(0, 2, 0, COLORS.green);
+                    const arrow3 = createVector(0, 0, 2, COLORS.blue);
+                    
+                    // Plano de referencia XY
+                    const plane = createPlane([
+                        new THREE.Vector3(0,0,0), new THREE.Vector3(2,0,0),
+                        new THREE.Vector3(2,2,0), new THREE.Vector3(0,2,0)
+                    ], COLORS.yellow, 0.05);
+
+                    currentObjects.list.push(arrow1, arrow2, arrow3, plane);
+                    currentObjects.data = { arrows: [arrow1, arrow2, arrow3], vecs: [data.v1, data.v2, data.v3], plane };
+
+                    return [
+                        { label: 'Base i (Rojo)', vector: data.v1, color: '#ff3333' },
+                        { label: 'Base j (Verde)', vector: data.v2, color: '#33ff33' },
+                        { label: 'Base k (Azul)', vector: data.v3, color: '#3333ff' }
+                    ];
+                },
+                update: (data) => {
+                    data.arrows.forEach((arrow, i) => updateArrow(arrow, data.vecs[i]));
+                },
+                text: `<strong>Base:</strong> Mueve los sliders para cambiar los vectores base. Si los vectores son linealmente independientes, pueden generar todo el espacio 3D.`
+            },
+            'comb_lineal': {
+                setup: () => {
+                    const data = {
+                        v1: new THREE.Vector3(2, 0, 1),
+                        v2: new THREE.Vector3(0, 2, 1)
+                    };
+                    
+                    const arrow1 = createVector(data.v1.x, data.v1.y, data.v1.z, COLORS.red);
+                    const arrow2 = createVector(data.v2.x, data.v2.y, data.v2.z, COLORS.green);
+                    
+                    // Resultante
+                    const resVec = new THREE.Vector3().addVectors(data.v1, data.v2);
+                    const arrowRes = createVector(resVec.x, resVec.y, resVec.z, COLORS.yellow);
+                    
+                    const line1 = createLine(data.v1, resVec, COLORS.yellow, true);
+                    const line2 = createLine(data.v2, resVec, COLORS.yellow, true);
+
+                    currentObjects.list.push(arrow1, arrow2, arrowRes, line1, line2);
+                    currentObjects.data = { arrow1, arrow2, arrowRes, line1, line2, v1: data.v1, v2: data.v2 };
+
+                    return [
+                        { label: 'Vector U (Rojo)', vector: data.v1, color: '#ff3333' },
+                        { label: 'Vector V (Verde)', vector: data.v2, color: '#33ff33' }
+                    ];
+                },
+                update: (d) => {
+                    updateArrow(d.arrow1, d.v1);
+                    updateArrow(d.arrow2, d.v2);
+                    
+                    const res = new THREE.Vector3().addVectors(d.v1, d.v2);
+                    updateArrow(d.arrowRes, res);
+                    
+                    updateLine(d.line1, d.v1, res);
+                    updateLine(d.line2, d.v2, res);
+                },
+                text: `<strong>Combinación Lineal:</strong> Modifica U (rojo) y V (verde). El vector amarillo (W) se actualiza automáticamente como la suma <em>u + v</em>.`
+            },
+            'indep_lineal': {
+                setup: () => {
+                    const data = {
+                        v1: new THREE.Vector3(2, 0, 0),
+                        v2: new THREE.Vector3(0, 2, 0),
+                        v3: new THREE.Vector3(1, 1, 2)
+                    };
+                    const a1 = createVector(2,0,0, COLORS.red);
+                    const a2 = createVector(0,2,0, COLORS.green);
+                    const a3 = createVector(1,1,2, COLORS.blue);
+                    
+                    currentObjects.list.push(a1, a2, a3);
+                    currentObjects.data = { a1, a2, a3, v1: data.v1, v2: data.v2, v3: data.v3 };
+
+                    return [
+                        { label: 'Vec 1', vector: data.v1, color: '#ff3333' },
+                        { label: 'Vec 2', vector: data.v2, color: '#33ff33' },
+                        { label: 'Vec 3', vector: data.v3, color: '#3333ff' }
+                    ];
+                },
+                update: (d) => {
+                    updateArrow(d.a1, d.v1);
+                    updateArrow(d.a2, d.v2);
+                    updateArrow(d.a3, d.v3);
+                },
+                text: `<strong>Independencia Lineal:</strong> Intenta alinear el vector azul para que quede en el mismo plano que el rojo y el verde. Si lo logras, se vuelven linealmente dependientes.`
+            },
+            'dep_lineal': {
+                setup: () => {
+                    const v1 = new THREE.Vector3(2, 0, 1);
+                    const v2 = new THREE.Vector3(0, 2, 1);
+                    // v3 depende de v1 y v2
+                    const v3 = new THREE.Vector3().addVectors(v1, v2).multiplyScalar(0.5); 
+                    
+                    const a1 = createVector(v1.x, v1.y, v1.z, COLORS.red);
+                    const a2 = createVector(v2.x, v2.y, v2.z, COLORS.green);
+                    const a3 = createVector(v3.x, v3.y, v3.z, COLORS.blue);
+
+                    const plane = createPlane([new THREE.Vector3(0,0,0), new THREE.Vector3(4,0,2), new THREE.Vector3(4,4,4), new THREE.Vector3(0,4,2)], COLORS.cyan, 0.2);
+                    
+                    currentObjects.list.push(a1, a2, a3, plane);
+                    // Solo exponemos v1 y v2 para controlar
+                    currentObjects.data = { a1, a2, a3, v1, v2, v3 };
+
+                    return [
+                        { label: 'Generador 1', vector: v1, color: '#ff3333' },
+                        { label: 'Generador 2', vector: v2, color: '#33ff33' }
+                    ];
+                },
+                update: (d) => {
+                    updateArrow(d.a1, d.v1);
+                    updateArrow(d.a2, d.v2);
+                    // v3 siempre es dependiente (promedio)
+                    d.v3.copy(d.v1).add(d.v2).multiplyScalar(0.5);
+                    updateArrow(d.a3, d.v3);
+                },
+                text: `<strong>Dependencia Lineal:</strong> Aquí el vector Azul está forzado a ser el promedio del Rojo y Verde. No importa cómo muevas los generadores, el azul siempre quedará atrapado en su plano.`
+            },
+            // Temas estáticos o complejos se mantienen simples por ahora
+            'rango': {
+                setup: () => {
+                    createVector(2, 1, 0, COLORS.red); 
+                    createVector(1, 2, 0, COLORS.green); 
+                    createVector(3, 3, 0, COLORS.blue); 
+                    createPlane([new THREE.Vector3(-4, -4, 0), new THREE.Vector3(4, -4, 0), new THREE.Vector3(4, 4, 0), new THREE.Vector3(-4, 4, 0)], COLORS.cyan, 0.1);
+                    createLine(new THREE.Vector3(2,1,2), new THREE.Vector3(2,1,0), 0x555555, true);
+                    return []; // Sin controles para este demo
+                },
+                text: `<strong>Rango:</strong> Visualización estática. Muestra cómo una transformación de rango 2 aplasta R3 en un plano R2.`
+            },
+            'determinante': {
+                setup: () => {
+                    const data = { v1: new THREE.Vector3(2, 0, 0), v2: new THREE.Vector3(0, 1, 0), v3: new THREE.Vector3(0, 0, 1.5) };
+                    createBox({x:1, y:1, z:1}, 0x555555, new THREE.Vector3(0.5, 0.5, 0.5), true);
+                    
+                    const a1 = createVector(2, 0, 0, COLORS.red);
+                    const a2 = createVector(0, 1, 0, COLORS.green);
+                    const a3 = createVector(0, 0, 1.5, COLORS.blue);
+                    
+                    const geom = new THREE.BoxGeometry(1, 1, 1);
+                    const mat = new THREE.MeshPhongMaterial({color: COLORS.yellow, opacity: 0.4, transparent: true});
+                    const volBox = new THREE.Mesh(geom, mat);
+                    // Inicial
+                    volBox.scale.set(2, 1, 1.5);
+                    volBox.position.set(1, 0.5, 0.75);
+                    scene.add(volBox);
+                    
+                    currentObjects.list.push(a1, a2, a3, volBox);
+                    currentObjects.data = { a1, a2, a3, volBox, v1: data.v1, v2: data.v2, v3: data.v3 };
+                    
+                    return [
+                         { label: 'Eje X (Scale)', vector: data.v1, color: '#ff3333', fixed: ['y', 'z'] }, // Solo permitir escalar en su eje para simplificar visualización de caja
+                         { label: 'Eje Y (Scale)', vector: data.v2, color: '#33ff33', fixed: ['x', 'z'] },
+                         { label: 'Eje Z (Scale)', vector: data.v3, color: '#3333ff', fixed: ['x', 'y'] }
+                    ];
+                },
+                update: (d) => {
+                    updateArrow(d.a1, d.v1);
+                    updateArrow(d.a2, d.v2);
+                    updateArrow(d.a3, d.v3);
+                    
+                    // Actualizar caja amarilla
+                    d.volBox.scale.set(Math.abs(d.v1.x), Math.abs(d.v2.y), Math.abs(d.v3.z));
+                    d.volBox.position.set(d.v1.x/2, d.v2.y/2, d.v3.z/2);
+                },
+                text: `<strong>Determinante:</strong> Usa los sliders para estirar el volumen amarillo. El determinante es el factor por el cual el volumen del cubo gris (1) se multiplica.`
+            },
+            'ortogonalidad': {
+                setup: () => {
+                   const v1 = new THREE.Vector3(2, 0, 2);
+                   const v2 = new THREE.Vector3(-2, 0, 2);
+                   const a1 = createVector(v1.x, v1.y, v1.z, COLORS.red);
+                   const a2 = createVector(v2.x, v2.y, v2.z, COLORS.green);
+                   
+                   currentObjects.list.push(a1, a2);
+                   currentObjects.data = { a1, a2, v1, v2 };
+                   return [{label:'Vector 1', vector:v1, color:'#f33'}, {label:'Vector 2', vector:v2, color:'#3f3'}];
+                },
+                update: (d) => {
+                    updateArrow(d.a1, d.v1);
+                    updateArrow(d.a2, d.v2);
+                },
+                text: `<strong>Ortogonalidad:</strong> Mueve los vectores. Intenta hacer que su producto punto sea cero (ángulo de 90°).`
+            },
+            'ortonormalidad': {
+                setup: () => {
+                    createVector(1, 0, 0, COLORS.red);
+                    createVector(0, 1, 0, COLORS.green);
+                    createVector(0, 0, 1, COLORS.blue);
+                    const sph = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.1 }));
+                    scene.add(sph);
+                    currentObjects.list.push(sph);
+                    return [];
+                },
+                text: `<strong>Ortonormalidad:</strong> Visualización estática de vectores base unitarios.`
+            },
+            'isomorfismo': {
+                setup: () => {
+                    const g1 = new THREE.Group();
+                    const grid1 = new THREE.GridHelper(4, 4, COLORS.red, 0x550000); grid1.rotation.x = Math.PI/2; g1.add(grid1); g1.position.set(-3,0,0);
+                    const g2 = new THREE.Group();
+                    const grid2 = new THREE.GridHelper(4, 4, COLORS.green, 0x005500); g2.rotation.z = Math.PI/6; g2.rotation.y = Math.PI/4; g2.position.set(3,1,0); g2.add(grid2);
+                    scene.add(g1); scene.add(g2);
+                    const l = createLine(new THREE.Vector3(-1,0,0), new THREE.Vector3(1,1,0), COLORS.yellow, true);
+                    currentObjects.list.push(g1, g2, l);
+                    return [];
+                },
+                text: `<strong>Isomorfismo:</strong> Muestra la correspondencia estructural entre dos espacios.`
+            }
+        };
+
+        function loadTopic(topicKey) {
+            clearScene();
+            activeTopic = topicKey;
+            if (topics[topicKey]) {
+                const controlsConfig = topics[topicKey].setup();
+                setInfo(topics[topicKey].text);
+                buildSliders(controlsConfig);
+            }
+        }
+
+        function setInfo(html) {
+            const panel = document.getElementById('info-panel');
+            panel.classList.remove('fade-in');
+            void panel.offsetWidth; 
+            panel.classList.add('fade-in');
+            panel.innerHTML = html;
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        init();
+    </script>
+</body>
+</html>
